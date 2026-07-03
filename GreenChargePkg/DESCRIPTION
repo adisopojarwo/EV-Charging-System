@@ -1,0 +1,20 @@
+Package: GreenChargePkg
+Type: Package
+Title: Green Charge Indonesia Monitoring Package
+Version: 0.0.0.9000
+Authors@R: 
+    person(given = "Maulana", family = "Adi Nugraha", email = "maulana@email.com", role = c("aut", "cre"))
+Description: Package untuk monitoring operasional stasiun pengisian kendaraan listrik PT Green Charge Indonesia.
+License: MIT + file LICENSE
+Encoding: UTF-8
+LazyData: true
+Imports: 
+    dplyr,
+    readr,
+    forecast,
+    lubridate
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3
+Suggests: 
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3

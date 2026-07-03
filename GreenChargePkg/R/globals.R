@@ -1,0 +1,14 @@
+utils::globalVariables(
+  c(
+    "station_id",
+    "charger_id",
+    "user_id",
+    "tanggal",
+    "energi_kwh",
+    "pendapatan",
+    "durasi_menit",
+    "Bulan",
+    "Energi",
+    "Total_Energi"
+  )
+)

@@ -1,0 +1,419 @@
+---
+title: "PT Green Charge Indonesia"
+author: "Maulana Adi Nugraha"
+date: "`r format(Sys.Date(),'%d %B %Y')`"
+output:
+  pdf_document:
+    toc: true
+  html_document:
+    theme: cosmo
+    toc: true
+    toc_float: true
+    number_sections: false
+    code_folding: hide
+    df_print: paged
+subtitle: Dashboard Operasional EV Charging System
+---
+
+<style>
+body {
+  background: #f5f7fa;
+  font-family: 'Segoe UI', sans-serif;
+}
+h1 {
+  color: #146c43;
+  font-weight: bold;
+}
+h2 {
+  color: #198754;
+  margin-top: 30px;
+}
+h3 {
+  color: #0d6efd;
+}
+.card {
+  border-radius: 18px;
+  padding: 20px;
+  background: white;
+  box-shadow: 0px 3px 10px rgba(0,0,0,.15);
+  margin-bottom: 20px;
+  text-align: center;
+}
+.card h2 {
+  font-size: 18px;
+  color: #666;
+}
+.card h1 {
+  font-size: 42px;
+  color: #198754;
+  font-weight: bold;
+}
+.table {
+  font-size: 14px;
+}
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(dplyr)
+library(ggplot2)
+library(readr)
+library(knitr)
+library(kableExtra)
+library(scales)
+library(lubridate)
+library(forecast)
+library(plotly)
+library(DT)
+```
+
+# Import Data
+
+```{r import-data}
+pengguna <- read_csv("../data/pengguna.csv")
+stasiun <- read_csv("../data/stasiun.csv")
+charger <- read_csv("../data/charger.csv")
+tarif <- read_csv("../data/tarif.csv")
+transaksi <- read_csv("../data/transaksi.csv")
+
+transaksi$tanggal <- as.Date(transaksi$tanggal)
+```
+
+# Hitung KPI Dashboard
+
+```{r hitung-kpi}
+ringkasan <- transaksi %>%
+  summarise(
+    Total_Transaksi = n(),
+    Total_Energi = sum(energi_kwh),
+    Total_Pendapatan = sum(pendapatan)
+  )
+
+energi_bulanan <- transaksi %>%
+  mutate(
+    bulan = floor_date(tanggal, "month")
+  ) %>%
+  group_by(bulan) %>%
+  summarise(
+    Energi = sum(energi_kwh)
+  )
+
+ts_energi <- ts(
+  energi_bulanan$Energi,
+  frequency = 12
+)
+
+model <- auto.arima(ts_energi)
+prediksi <- forecast(model, h = 1)
+forecast_energi <- round(as.numeric(prediksi$mean), 2)
+```
+
+# Ringkasan Dashboard
+
+```{r ringkasan, results='asis'}
+cat('
+<table width="100%">
+<tr>
+<td width="25%">
+<div class="card">
+<h2>Total Transaksi</h2>
+<h1>', comma(ringkasan$Total_Transaksi), '</h1>
+</div>
+</td>
+<td width="25%">
+<div class="card">
+<h2>Total Energi</h2>
+<h1>', comma(round(ringkasan$Total_Energi)), ' kWh</h1>
+</div>
+</td>
+<td width="25%">
+<div class="card">
+<h2>Total Pendapatan</h2>
+<h1>Rp ', format(round(ringkasan$Total_Pendapatan), big.mark = ".", scientific = FALSE), '</h1>
+</div>
+</td>
+<td width="25%">
+<div class="card">
+<h2>Forecast Energi</h2>
+<h1>', comma(forecast_energi), ' kWh</h1>
+</div>
+</td>
+</tr>
+</table>
+')
+```
+
+# Analisis Visual Operasional
+
+```{r konsumsi-energi-stasiun}
+energi_stasiun <- transaksi %>%
+  group_by(station_id) %>%
+  summarise(
+    Total_Energi = sum(energi_kwh)
+  )
+
+ggplot(energi_stasiun, aes(x = reorder(station_id, Total_Energi), y = Total_Energi)) +
+  geom_col(fill = "#2E8B57", width = .7) +
+  geom_text(aes(label = round(Total_Energi, 1)), hjust = -0.15, size = 4) +
+  coord_flip() +
+  labs(
+    title = "Total Konsumsi Energi per Stasiun",
+    x = "Stasiun",
+    y = "Energi (kWh)"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+```{r pendapatan-stasiun}
+pendapatan_stasiun <- transaksi %>%
+  group_by(station_id) %>%
+  summarise(
+    Pendapatan = sum(pendapatan)
+  )
+
+ggplot(pendapatan_stasiun, aes(station_id, Pendapatan)) +
+  geom_col(fill = "#198754") +
+  geom_text(aes(label = paste0("Rp ", comma(round(Pendapatan)))), vjust = -0.3, size = 4) +
+  scale_y_continuous(labels = function(x) { paste0("Rp ", comma(x)) }) +
+  labs(
+    title = "Pendapatan per Stasiun",
+    x = "Stasiun",
+    y = "Pendapatan"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+```{r metode-pembayaran}
+metode <- transaksi %>%
+  count(metode_pembayaran)
+
+ggplot(metode, aes(x = "", y = n, fill = metode_pembayaran)) +
+  geom_col(width = 1) +
+  coord_polar("y") +
+  geom_text(
+    aes(label = paste0(round(100 * n / sum(n), 1), "%")),
+    position = position_stack(vjust = .5),
+    color = "white",
+    size = 5
+  ) +
+  labs(
+    title = "Komposisi Metode Pembayaran",
+    fill = "Metode"
+  ) +
+  theme_void()
+```
+
+```{r status-transaksi}
+status <- transaksi %>%
+  count(status_transaksi)
+
+ggplot(status, aes(status_transaksi, n, fill = status_transaksi)) +
+  geom_col(width = .6) +
+  geom_text(aes(label = n), vjust = -0.3, size = 4) +
+  labs(
+    title = "Status Transaksi",
+    x = "Status",
+    y = "Jumlah"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+```
+
+```{r tren-bulanan}
+ggplot(energi_bulanan, aes(bulan, Energi)) +
+  geom_line(linewidth = 1.2, color = "#198754") +
+  geom_point(size = 3, color = "#146c43") +
+  labs(
+    title = "Tren Konsumsi Energi Bulanan",
+    x = "Bulan",
+    y = "Energi (kWh)"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+```{r jam-operasional}
+jam <- transaksi %>%
+  mutate(
+    Jam = substr(jam_mulai, 1, 2)
+  ) %>%
+  count(Jam)
+
+ggplot(jam, aes(Jam, n, group = 1)) +
+  geom_line(linewidth = 1, color = "#0d6efd") +
+  geom_point(size = 3, color = "#0d6efd") +
+  labs(
+    title = "Jam Operasional Tersibuk",
+    x = "Jam",
+    y = "Jumlah Transaksi"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+# KPI Setiap Stasiun
+
+```{r kpi-table}
+kpi_stasiun <- transaksi %>%
+  group_by(station_id) %>%
+  summarise(
+    Jumlah_Transaksi = n(),
+    Total_Energi = sum(energi_kwh),
+    Pendapatan = sum(pendapatan),
+    Rata_Durasi = mean(durasi_menit)
+  ) %>%
+  mutate(
+    Total_Energi = comma(round(Total_Energi, 2)),
+    Pendapatan = paste0(
+      "Rp ",
+      format(round(Pendapatan), big.mark = ".", scientific = FALSE)
+    ),
+    Rata_Durasi = round(Rata_Durasi, 2)
+  )
+
+kable(
+  kpi_stasiun,
+  caption = "Key Performance Indicator (KPI) Tiap Stasiun",
+  align = "c"
+) %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  )
+```
+
+```{r utilisasi-charger}
+utilisasi <- transaksi %>%
+  group_by(charger_id) %>%
+  summarise(
+    Total_Transaksi = n(),
+    Total_Energi = sum(energi_kwh)
+  )
+
+datatable(
+  utilisasi,
+  rownames = FALSE,
+  options = list(pageLength = 10, scrollX = TRUE)
+)
+```
+
+```{r top-user}
+top_user <- transaksi %>%
+  group_by(user_id) %>%
+  summarise(
+    Jumlah_Transaksi = n(),
+    Total_Energi = sum(energi_kwh),
+    Total_Pendapatan = sum(pendapatan)
+  ) %>%
+  arrange(desc(Total_Energi)) %>%
+  slice(1:10)
+
+datatable(
+  top_user,
+  rownames = FALSE,
+  options = list(pageLength = 10)
+)
+```
+
+```{r ranking-pendapatan}
+ranking <- transaksi %>%
+  group_by(station_id) %>%
+  summarise(
+    Pendapatan = sum(pendapatan)
+  ) %>%
+  arrange(desc(Pendapatan))
+
+ggplot(ranking, aes(reorder(station_id, Pendapatan), Pendapatan)) +
+  geom_col(fill = "#20c997") +
+  coord_flip() +
+  geom_text(
+    aes(label = paste0("Rp ", comma(round(Pendapatan)))),
+    hjust = -0.1,
+    size = 4
+  ) +
+  labs(
+    title = "Ranking Pendapatan Stasiun",
+    x = "",
+    y = "Pendapatan"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+```{r heatmap-aktivitas}
+heatmap_data <- transaksi %>%
+  mutate(
+    Hari = weekdays(tanggal),
+    Jam = substr(jam_mulai, 1, 2)
+  ) %>%
+  count(Hari, Jam)
+
+ggplot(heatmap_data, aes(Jam, Hari, fill = n)) +
+  geom_tile() +
+  scale_fill_gradient(low = "white", high = "#198754") +
+  labs(
+    title = "Heatmap Aktivitas Charging",
+    fill = "Jumlah"
+  ) +
+  theme_minimal()
+```
+
+```{r komposisi-ev}
+ev <- transaksi %>%
+  left_join(pengguna, by = "user_id") %>%
+  count(jenis_ev)
+
+ggplot(ev, aes(x = "", y = n, fill = jenis_ev)) +
+  geom_col(width = 1) +
+  coord_polar("y") +
+  geom_text(
+    aes(label = paste0(round(100 * n / sum(n), 1), "%")),
+    position = position_stack(vjust = .5),
+    color = "white",
+    size = 5
+  ) +
+  theme_void() +
+  labs(title = "Komposisi Kendaraan Listrik")
+```
+
+```{r forecast-plot}
+autoplot(prediksi) +
+  labs(
+    title = "Forecast Konsumsi Energi",
+    x = "Periode",
+    y = "Energi (kWh)"
+  ) +
+  theme_minimal()
+```
+
+```{r forecast-table}
+forecast_df <- data.frame(
+  Periode = "Bulan Berikutnya",
+  Prediksi = round(as.numeric(prediksi$mean), 2),
+  Lower80 = round(as.numeric(prediksi$lower[1]), 2),
+  Upper80 = round(as.numeric(prediksi$upper[1]), 2)
+)
+
+kable(
+  forecast_df,
+  caption = "Hasil Forecast ARIMA"
+) %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover"),
+    full_width = FALSE
+  )
+```
+
+# Kesimpulan
+
+```{r kesimpulan, results='asis'}
+cat(paste0(
+  "Selama periode pengamatan terdapat **", comma(ringkasan$Total_Transaksi),
+  " transaksi** dengan total konsumsi energi sebesar **", comma(round(ringkasan$Total_Energi, 2)),
+  " kWh**. Total pendapatan operasional mencapai **Rp ", format(round(ringkasan$Total_Pendapatan), big.mark = ".", scientific = FALSE),
+  "**. Berdasarkan model ARIMA, kebutuhan energi pada bulan berikutnya diperkirakan sebesar **", comma(round(as.numeric(prediksi$mean), 2)),
+  " kWh** sehingga perusahaan perlu memastikan kapasitas energi dan kesiapan charger tetap optimal."
+))
+```
